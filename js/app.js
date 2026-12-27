@@ -41,10 +41,41 @@ function listeStock() {
   const liste = produits.filter(p => p.nom.includes(q) && (!c || p.cat === c));
   $('liste').innerHTML = liste.length
     ? '<p>' + liste.length + ' سلعة</p>' + table(['السلعة', 'القسم', 'الكمية', 'جملة', 'نص جملة', 'تقسيط', ''],
-        liste.map(p => [p.nom, p.cat, p.qte, p.gros, p.demi, p.detail,
-          `<button type="button" data-entree="${p.nom}">زيد</button>`]))
+        liste.map(p => [p.nom, p.cat,
+          p.carton > 1 ? `${p.qte} (${Math.floor(p.qte / p.carton)} كرطونة + ${p.qte % p.carton})` : p.qte, p.gros, p.demi, p.detail,
+          `<button type="button" data-entree="${p.nom}">زيد</button> <button type="button" data-fiche="${p.nom}">بدل</button>`]))
     : 'ما كاينة حتى سلعة بهاد السمية';
   $('liste').querySelectorAll('[data-entree]').forEach(b => b.onclick = () => entree(b.dataset.entree));
+  $('liste').querySelectorAll('[data-fiche]').forEach(b =>
+    b.onclick = () => fiche(produits.find(p => p.nom === b.dataset.fiche)));
+}
+// p خاوية = سلعة جديدة
+function fiche(p) {
+  const champ = (id, titre, type, val = '') =>
+    `<label>${titre} <input id="f-${id}" type="${type}" ${type === 'number' ? 'step="0.01" min="0"' : ''} value="${val}" required></label>`;
+  $('contenu').innerHTML = '<form id="fiche" class="corps">' +
+    champ('nom', 'السمية', 'text', p?.nom) + champ('cat', 'القسم', 'text', p?.cat) +
+    champ('achat', 'ثمن الشرا', 'number', p?.achat) + champ('gros', 'جملة', 'number', p?.gros) +
+    champ('demi', 'نص جملة', 'number', p?.demi) + champ('detail', 'تقسيط', 'number', p?.detail) +
+    champ('carton', 'شحال من حبة فالكرطونة (0 إلا ما كتباعش بالكرطون)', 'number', p?.carton ?? 0) +
+    (p ? '' : champ('qte', 'الكمية بالحبة', 'number', 0)) +
+    '<button>حفظ</button><button type="button" id="annuler">رجوع</button></form>';
+  if (p) $('f-nom').readOnly = true;
+  else $('f-qte').step = 1;
+  $('f-carton').step = 1;
+  $('annuler').onclick = () => pages.stock();
+  $('fiche').onsubmit = async e => {
+    e.preventDefault();
+    const data = { nouveau: !p };
+    ['nom', 'cat', 'achat', 'gros', 'demi', 'detail', 'carton', 'qte'].forEach(k => {
+      if ($('f-' + k)) data[k] = $('f-' + k).value;
+    });
+    if (Number(data.detail) < Number(data.achat) && !confirm('ثمن التقسيط قل من الشرا، نحفظ؟')) return;
+    const r = await api('/api/produits', data);
+    if (r.erreur) return alert(r.erreur);
+    await charger();
+    pages.stock();
+  };
 }
 async function entree(nom) {
   const v = prompt('شحال دخل من ' + nom + '؟ (للتصحيح كتب مثلا -2)');
@@ -55,6 +86,7 @@ async function entree(nom) {
   listeStock();
 }
 const facture = [];
+const libelle = l => l.carton ? `${l.nom} (كرطونة ${l.carton})` : l.nom;
 const trouver = () => produits.find(p => p.nom === $('prod').value);
 // أ إ آ = ا ، ة = ه ، ى = ي
 const norm = t => t.trim().replace(/\s+/g, ' ').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
@@ -74,7 +106,8 @@ function choisir() {
   const p = trouver();
   $('type').innerHTML = p
     ? [['تقسيط', p.detail], ['نص جملة', p.demi], ['جملة', p.gros]]
-        .map(([n, v]) => `<option value="${v}">${n}: ${v.toFixed(2)} د.م.</option>`).join('')
+        .concat(p.carton > 1 ? [['كرطونة جملة', prix(p.gros * p.carton), p.carton]] : [])
+        .map(([n, v, c = 0]) => `<option value="${v}" data-carton="${c}">${n}: ${v.toFixed(2)} د.م.</option>`).join('')
     : '<option value="">ما كاينة حتى سلعة</option>';
   $('pu').value = p ? p.detail : '';
 }
@@ -83,7 +116,8 @@ function ajouter(e) {
   const p = trouver();
   if (!p) return alert('ما كاينة حتى سلعة بهاد السمية');
   facture.push({ nom: p.nom, type: $('type').selectedOptions[0].text.split(':')[0],
-    pu: Number($('pu').value), nb: Number($('nb').value) });
+    pu: Number($('pu').value), nb: Number($('nb').value),
+    carton: Number($('type').selectedOptions[0].dataset.carton) });
   $('q').value = '';
   $('nb').value = 1;
   filtrer();
@@ -93,7 +127,7 @@ function afficherFacture() {
   const total = facture.reduce((t, l) => t + l.pu * l.nb, 0);
   $('lignes').innerHTML = !facture.length ? 'الفاتورة خاوية' :
     table(['السلعة', 'نوع الثمن', 'ثمن الوحدة', 'الكمية', 'المجموع', ''],
-      facture.map((l, i) => [l.nom, l.type, l.pu.toFixed(2), l.nb, (l.pu * l.nb).toFixed(2),
+      facture.map((l, i) => [libelle(l), l.type, l.pu.toFixed(2), l.nb, (l.pu * l.nb).toFixed(2),
         `<button type="button" data-i="${i}">حيد</button>`])) +
     `<h3>المجموع: ${total.toFixed(2)} د.م.</h3>`;
   $('lignes').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
@@ -123,9 +157,10 @@ async function charger() {
     r = await api('/api/produits');
   }
   if (r.erreur) return alert(r.erreur);
-  // نفس الترتيب ديال اللائحة
-  const base = new Map(r.produits.map(p => [p.nom, p]));
-  produits.forEach(p => Object.assign(p, base.get(p.nom)));
+  // نفس الترتيب ديال اللائحة، والسلع الجداد فالأخير
+  const ordre = new Map(produits.map((p, k) => [p.nom, k]));
+  const rang = p => ordre.get(p.nom) ?? Infinity;
+  produits.splice(0, produits.length, ...r.produits.sort((x, y) => rang(x) - rang(y)));
 }
 // الفواتير اللي كانو محفوظين فالمتصفح كيطلعو للقاعدة مرة وحدة
 async function transferer() {
@@ -220,7 +255,7 @@ async function details(num) {
     '<button type="button" id="liste-f">رجوع للفواتير</button>' +
     `<h3>فاتورة ${f.num} - ${esc(f.client)}</h3><p>تاريخ الشرا: ${quand(f.date)}</p>` +
     table(['السلعة', 'الكمية', 'الثمن', 'المجموع'],
-      f.lignes.map(l => [l.nom, l.nb, argent(l.pu), argent(l.pu * l.nb)])) +
+      f.lignes.map(l => [libelle(l), l.nb, argent(l.pu), argent(l.pu * l.nb)])) +
     `<h3>المجموع: ${argent(f.total)} د.م.</h3>` + tablePaiements(f) +
     `<h3>الباقي: ${argent(reste)} د.م.</h3>` +
     (reste > 0.001 ? `<button type="button" data-payer="${f.num}">خلاص</button>` : '');
@@ -235,7 +270,7 @@ function imprimer(f) {
     `<p dir="ltr">Le: ${d.toLocaleDateString('fr-FR')} [${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}]</p>` +
     `<p dir="ltr">Mr: <bdi>${esc(f.client)}</bdi></p>` +
     table(['العدد', 'المادة', 'الثمن', 'المجموع'],
-      f.lignes.map(l => [l.nb, l.nom, argent(l.pu), argent(l.pu * l.nb)])) +
+      f.lignes.map(l => [l.nb, libelle(l), argent(l.pu), argent(l.pu * l.nb)])) +
     `<div class="total">المجموع<br><b>${argent(f.total)}</b></div>` +
     (f.total > f.paye || f.paiements?.length > 1
       ? tablePaiements(f) + `<p>الباقي: ${argent(f.total - f.paye)}</p>` : '') +
@@ -246,9 +281,10 @@ function imprimer(f) {
 const pages = {
   stock() {
     const cats = [...new Set(produits.map(p => p.cat))];
-    $('contenu').innerHTML = '<div class="filtres"><input id="q" placeholder="قلب على سلعة">' +
+    $('contenu').innerHTML = '<button type="button" id="nouveau-p">+ سلعة جديدة</button><div class="filtres"><input id="q" placeholder="قلب على سلعة">' +
       '<select id="cat"><option value="">كاع الأقسام</option>' +
       cats.map(c => `<option>${c}</option>`).join('') + '</select></div><div id="liste"></div>';
+    $('nouveau-p').onclick = () => fiche();
     $('q').oninput = $('cat').onchange = listeStock;
     listeStock();
   },

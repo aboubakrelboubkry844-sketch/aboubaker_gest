@@ -31,6 +31,7 @@ async function preparer() {
     nom TEXT PRIMARY KEY, cat TEXT NOT NULL, achat NUMERIC(12,2) NOT NULL,
     gros NUMERIC(12,2) NOT NULL, demi NUMERIC(12,2) NOT NULL, detail NUMERIC(12,2) NOT NULL,
     qte INTEGER NOT NULL CHECK (qte >= 0))`);
+  await db.query('ALTER TABLE produits ADD COLUMN IF NOT EXISTS carton INTEGER NOT NULL DEFAULT 0');
   // أول مرة: ناخدو كلمة السر القديمة من auth.json ولا FIRST_PASSWORD
   const a = fs.existsSync(AUTH) ? JSON.parse(fs.readFileSync(AUTH)) : hacher(FIRST_PASSWORD);
   await db.query('INSERT INTO utilisateurs VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
@@ -68,7 +69,7 @@ app.get('/api/factures', protege, async (req, res) => res.json({ factures: await
 
 app.post('/api/factures', protege, async (req, res) => {
   const { date, client, vendeur = '', lignes, paiements = [], ancien } = req.body;
-  if (!Array.isArray(lignes) || !lignes.length || !lignes.every(l => Number.isInteger(l.nb) && l.nb > 0 && l.pu >= 0))
+  if (!Array.isArray(lignes) || !lignes.length || !lignes.every(l => Number.isInteger(l.nb) && l.nb > 0 && l.pu >= 0 && Number.isInteger(l.carton || 0) && (l.carton || 0) >= 0))
     return res.status(400).json({ erreur: 'السطور ديال الفاتورة غالطين' });
   const total = rond(lignes.reduce((t, l) => t + l.pu * l.nb, 0));
   const paye = rond(paiements.reduce((t, x) => t + x.montant, 0));
@@ -87,7 +88,7 @@ app.post('/api/factures', protege, async (req, res) => {
     // الستوك كينقص، إلا ما كافيش كلشي كيتلغى
     for (const l of ancien ? [] : lignes) {
       const r = await c.query('UPDATE produits SET qte = qte - $1::int WHERE nom = $2 AND qte >= $1::int',
-        [l.nb, l.nom]);
+        [l.nb * (l.carton || 1), l.nom]); // بالحبة
       if (!r.rowCount) {
         await c.query('ROLLBACK');
         return res.status(400).json({ erreur: 'الستوك ما كافيش: ' + l.nom });
@@ -123,6 +124,27 @@ app.post('/api/produits/init', protege, async (req, res) => {
   for (const p of req.body.produits)
     await db.query('INSERT INTO produits VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',
       [p.nom, p.cat, p.achat, p.gros, p.demi, p.detail, p.qte]);
+  res.json({});
+});
+// سلعة جديدة ولا تبديل أثمنة سلعة كاينة
+app.post('/api/produits', protege, async (req, res) => {
+  const { nouveau, nom = '', cat = '', qte = 0 } = req.body;
+  const texte = t => /^[^<>"&]{1,60}$/.test(t);
+  const prix = ['achat', 'gros', 'demi', 'detail'].map(k => Number(req.body[k]));
+  if (!texte(nom.trim()) || !texte(cat.trim()) || !prix.every(v => v > 0))
+    return res.status(400).json({ erreur: 'عمر السمية والقسم والأثمنة مزيان' });
+  if (nouveau && !(Number.isInteger(Number(qte)) && Number(qte) >= 0))
+    return res.status(400).json({ erreur: 'الكمية غالطة' });
+  const r = nouveau
+    ? await db.query('INSERT INTO produits VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING nom',
+        [nom.trim(), cat.trim(), ...prix, Number(qte)])
+    : await db.query('UPDATE produits SET cat = $2, achat = $3, gros = $4, demi = $5, detail = $6 WHERE nom = $1 RETURNING nom',
+        [nom, cat.trim(), ...prix]);
+  const carton = Number(req.body.carton) || 0;
+  if (r.rows.length && Number.isInteger(carton) && carton >= 0)
+    await db.query('UPDATE produits SET carton = $1 WHERE nom = $2', [carton, r.rows[0].nom]);
+  if (!r.rows.length)
+    return res.status(400).json({ erreur: nouveau ? 'هاد السلعة كاينة ديجا' : 'ما لقيتش السلعة' });
   res.json({});
 });
 // دخول السلعة (ولا تصحيح بعدد ناقص)
