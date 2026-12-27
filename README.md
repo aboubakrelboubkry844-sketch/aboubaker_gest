@@ -10,7 +10,6 @@
 - زيادة سلعة جديدة وتبديل الأثمنة
 - فواتير كاش ولا كريدي، وكل دفعة بتاريخها
 - طباعة التيكي
-- نسخة احتياطية (JSON)
 
 ## التقنيات
 
@@ -33,9 +32,9 @@ npm install
 3. صاوب ملف `.env` فالمجلد الرئيسي:
 
 ```
-EMAIL=aboubakrelboubkry844@gmail.com
-EMAIL_PASS=nmsd vzkc zxvx nbab
-FIRST_PASSWORD=112233
+EMAIL=your-email@gmail.com
+EMAIL_PASS=gmail-app-password
+FIRST_PASSWORD=choose-a-strong-password
 PGHOST=localhost
 PGPORT=5432
 PGUSER=postgres
@@ -63,11 +62,10 @@ server.js       السيرفر وقاعدة البيانات
 ## ملاحظات
 
 - السلع اللي كتبان أول مرة تجريبية: بدل الأثمنة والكميات.
-- ما تحطش `.env` ولا ملفات النسخ الاحتياطية فـ GitHub.
+- ما تحطش `.env` فـ GitHub.
 - السيرفر خدام غير على نفس الـ PC.
 
 ## المرحلة الجاية
 
 - استيراد وتصدير Excel
 - الخدمة بالتيليفون
-- استرجاع النسخة الاحتياطية
