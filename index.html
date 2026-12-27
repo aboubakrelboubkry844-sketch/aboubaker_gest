@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aboubaker Stock</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section class="win petit" id="login">
+    <div class="titre">Aboubaker Stock - الدخول</div>
+    <form class="corps" id="f-login">
+      <label>الإيميل ولا اسم المستخدم <input id="user" required></label>
+      <label>كلمة السر <input id="pass" type="password" required></label>
+      <button>دخول</button>
+      <p id="err" role="alert"></p>
+      <button type="button" class="lien" data-voir="oubli">نسيت كلمة السر؟</button>
+    </form>
+  </section>
+
+  <section class="win petit" id="oubli" hidden>
+    <div class="titre">استرجاع كلمة السر</div>
+    <div class="corps">
+      <form id="e1" class="etape">
+        <label>الإيميل ديالك <input id="contact" type="email" required></label>
+        <button>صيفط الكود</button>
+      </form>
+      <form id="e2" class="etape" hidden>
+        <label>الكود اللي وصلك <input id="code" inputmode="numeric" maxlength="6" required></label>
+        <button>تأكد من الكود</button>
+      </form>
+      <form id="e3" class="etape" hidden>
+        <label>كلمة السر الجديدة <input id="nouveau" type="password" minlength="6" required></label>
+        <label>عاود كتبها <input id="nouveau2" type="password" minlength="6" required></label>
+        <button>حفظ كلمة السر</button>
+      </form>
+      <p id="msg" role="status"></p>
+      <button type="button" class="lien" data-voir="login">رجوع</button>
+    </div>
+  </section>
+
+  <section id="bureau" hidden>
+    <button class="icone" data-ouvrir="stock"><svg viewBox="0 0 48 48"><ellipse cx="25" cy="44" rx="19" ry="3" fill="#0004"/><defs><linearGradient id="ga" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff0b0"/><stop offset="1" stop-color="#e9a93a"/></linearGradient><linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e3a847"/><stop offset="1" stop-color="#8a5a14"/></linearGradient></defs><path d="M5 17l18 7v19L5 35z" fill="url(#ga)" stroke="#7a5212"/><path d="M23 24l20-9v19l-20 9z" fill="url(#gb)" stroke="#7a5212"/><path d="M5 17l20-9 18 7-20 9z" fill="#ffe08a" stroke="#7a5212"/><path d="M13 13.500l18 7.500v9l5-2.500v-9L18 11z" fill="#fff8dc" opacity=".8"/></svg>الستوك</button>
+    <button class="icone" data-ouvrir="factures"><svg viewBox="0 0 48 48"><ellipse cx="25" cy="44" rx="19" ry="3" fill="#0004"/><defs><linearGradient id="gc" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#c5d6f5"/></linearGradient></defs><path d="M9 4h22l9 9v29H9z" fill="url(#gc)" stroke="#33589c" stroke-width="1.5"/><path d="M31 4v9h9z" fill="#8fb0ea" stroke="#33589c"/><path d="M14 16h13M14 22h21M14 28h21" stroke="#3a6fd8" stroke-width="2.5"/><circle cx="34" cy="35" r="9" fill="#35a847" stroke="#fff" stroke-width="2"/><path d="M30 35l3 3 5-6" fill="none" stroke="#fff" stroke-width="3"/></svg>الفواتير</button>
+    <button class="icone" data-ouvrir="profits"><svg viewBox="0 0 48 48"><ellipse cx="25" cy="44" rx="19" ry="3" fill="#0004"/><defs><linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8fc4ff"/><stop offset="1" stop-color="#1553b5"/></linearGradient><linearGradient id="ge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#a8f08a"/><stop offset="1" stop-color="#238a20"/></linearGradient><linearGradient id="gf" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffc27a"/><stop offset="1" stop-color="#d84f10"/></linearGradient></defs><path d="M6 28h9v14H6z" fill="url(#gd)" stroke="#123f80"/><path d="M19 19h9v23h-9z" fill="url(#gf)" stroke="#8a3408"/><path d="M32 9h9v33h-9z" fill="url(#ge)" stroke="#175c14"/><path d="M5 22L18 11l6 4L37 4" fill="none" stroke="#fff" stroke-width="3"/></svg>الأرباح</button>
+    <button class="icone" data-ouvrir="clients"><svg viewBox="0 0 48 48"><ellipse cx="25" cy="44" rx="19" ry="3" fill="#0004"/><defs><linearGradient id="gg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8ee27a"/><stop offset="1" stop-color="#1f7d2c"/></linearGradient><linearGradient id="gh" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8fc4ff"/><stop offset="1" stop-color="#1d4fbf"/></linearGradient><linearGradient id="gi" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe2c4"/><stop offset="1" stop-color="#e09a68"/></linearGradient></defs><path d="M21 37c0-19 24-19 24 0z" fill="url(#gg)" stroke="#155a1e"/><circle cx="33" cy="15" r="8" fill="url(#gi)" stroke="#7a4a28"/><path d="M3 43c0-23 29-23 29 0z" fill="url(#gh)" stroke="#143a8c"/><circle cx="17" cy="20" r="9" fill="url(#gi)" stroke="#7a4a28"/></svg>الزبناء والبونات</button>
+  </section>
+
+  <section class="win" id="fenetre" hidden>
+    <div class="titre"><span id="titre"></span><button class="x" aria-label="سد">×</button></div>
+    <div class="corps" id="contenu"></div>
+  </section>
+
+  <footer id="barre" hidden><button id="sortir">خروج</button></footer>
+  <script src="js/app.js"></script>
+</body>
+</html>
