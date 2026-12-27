@@ -21,6 +21,12 @@ const bonPass = async pass => {
 async function preparer() {
   await db.query(`CREATE TABLE IF NOT EXISTS utilisateurs (
     nom TEXT PRIMARY KEY, sel TEXT NOT NULL, hash TEXT NOT NULL)`);
+  await db.query(`CREATE TABLE IF NOT EXISTS factures (
+    id SERIAL PRIMARY KEY, date TIMESTAMPTZ NOT NULL, client TEXT NOT NULL,
+    vendeur TEXT NOT NULL, lignes JSONB NOT NULL, total NUMERIC(12,2) NOT NULL)`);
+  await db.query(`CREATE TABLE IF NOT EXISTS paiements (
+    id SERIAL PRIMARY KEY, facture_id INTEGER NOT NULL REFERENCES factures(id),
+    date TIMESTAMPTZ, montant NUMERIC(12,2) NOT NULL CHECK (montant > 0))`);
   // أول مرة: ناخدو كلمة السر القديمة من auth.json ولا FIRST_PASSWORD
   const a = fs.existsSync(AUTH) ? JSON.parse(fs.readFileSync(AUTH)) : hacher(FIRST_PASSWORD);
   await db.query('INSERT INTO utilisateurs VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
@@ -38,13 +44,71 @@ app.get(['/', '/index.html'], (req, res) => res.sendFile(path.join(__dirname, 'i
 app.use('/css', express.static(path.join(__dirname, 'css')));
 app.use('/js', express.static(path.join(__dirname, 'js')));
 
+// غير اللي داخل بكلمة السر يقدر يشوف الفواتير
+const sessions = new Set();
+const protege = (req, res, next) => sessions.has(req.get('x-jeton'))
+  ? next() : res.status(401).json({ erreur: 'خرج وعاود دخل' });
+const rond = n => Math.round(n * 100) / 100;
+
+async function lireFactures() {
+  const f = await db.query('SELECT * FROM factures ORDER BY id DESC');
+  const p = await db.query('SELECT * FROM paiements ORDER BY id');
+  return f.rows.map(x => {
+    const paiements = p.rows.filter(y => y.facture_id === x.id)
+      .map(y => ({ date: y.date, montant: Number(y.montant) }));
+    return { ...x, num: x.id, total: Number(x.total), paiements,
+      paye: rond(paiements.reduce((t, y) => t + y.montant, 0)) };
+  });
+}
+app.get('/api/factures', protege, async (req, res) => res.json({ factures: await lireFactures() }));
+
+app.post('/api/factures', protege, async (req, res) => {
+  const { date, client, vendeur = '', lignes, paiements = [] } = req.body;
+  if (!Array.isArray(lignes) || !lignes.length || !lignes.every(l => l.nb > 0 && l.pu >= 0))
+    return res.status(400).json({ erreur: 'السطور ديال الفاتورة غالطين' });
+  const total = rond(lignes.reduce((t, l) => t + l.pu * l.nb, 0));
+  const paye = rond(paiements.reduce((t, x) => t + x.montant, 0));
+  if (paye > total || !paiements.every(x => x.montant > 0))
+    return res.status(400).json({ erreur: 'المبلغ المدفوع غالط' });
+  // يا كلشي يتحفظ يا والو
+  const c = await db.connect();
+  try {
+    await c.query('BEGIN');
+    const { rows } = await c.query(
+      'INSERT INTO factures (date, client, vendeur, lignes, total) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+      [date, client || 'CLIENT DIVERS', vendeur, JSON.stringify(lignes), total]);
+    for (const x of paiements)
+      await c.query('INSERT INTO paiements (facture_id, date, montant) VALUES ($1,$2,$3)',
+        [rows[0].id, x.date, x.montant]);
+    await c.query('COMMIT');
+    res.json({ num: rows[0].id });
+  } catch (e) {
+    await c.query('ROLLBACK');
+    console.log(e.message);
+    res.status(500).json({ erreur: 'ما تحفظاتش، شوف الـ Terminal' });
+  } finally {
+    c.release();
+  }
+});
+
+app.post('/api/factures/:num/paiements', protege, async (req, res) => {
+  const f = (await lireFactures()).find(x => x.num === Number(req.params.num));
+  const v = rond(Number(req.body.montant));
+  if (!f || !(v > 0 && v <= rond(f.total - f.paye)))
+    return res.status(400).json({ erreur: 'المبلغ غالط' });
+  await db.query('INSERT INTO paiements (facture_id, date, montant) VALUES ($1, NOW(), $2)', [f.num, v]);
+  res.json({});
+});
+
 app.post('/api/login', async (req, res) => {
   const { user = '', pass = '' } = req.body;
   if (Date.now() < blocage) return res.status(429).json({ erreur: 'تسنى دقيقة وعاود' });
   const nom = String(user).trim().toLowerCase();
   if ((nom === 'aboubaker' || nom === EMAIL.toLowerCase()) && await bonPass(String(pass))) {
     essais = 0;
-    return res.json({});
+    const jeton = crypto.randomBytes(24).toString('hex');
+    sessions.add(jeton);
+    return res.json({ jeton });
   }
   if (++essais >= 5) { essais = 0; blocage = Date.now() + 60000; }
   res.status(401).json({ erreur: 'السمية ولا كلمة السر غالطة' });

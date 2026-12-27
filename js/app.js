@@ -98,19 +98,30 @@ const ticket = document.body.appendChild(document.createElement('div'));
 ticket.id = 'ticket';
 const argent = n => n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-// الفواتير كتبقى محفوظة فهاد المتصفح
-function lire() {
-  try { return JSON.parse(localStorage.getItem('factures')) || []; } catch (e) { return []; }
+// الفواتير كتتحفظ فـ PostgreSQL
+let jeton = '';
+async function lire() {
+  const r = await api('/api/factures');
+  if (r.erreur) alert(r.erreur);
+  return r.factures || [];
 }
-function ecrire(liste) {
-  try { localStorage.setItem('factures', JSON.stringify(liste)); return true; }
-  catch (e) { alert('ما قدرتش نحفظ'); return false; }
+// الفواتير اللي كانو محفوظين فالمتصفح كيطلعو للقاعدة مرة وحدة
+async function transferer() {
+  let anciennes;
+  try { anciennes = JSON.parse(localStorage.getItem('factures')) || []; } catch (e) { return; }
+  while (anciennes.length) {
+    const f = anciennes[0];
+    const paiements = f.paiements ?? (f.paye > 0 ? [{ date: null, montant: f.paye }] : []);
+    if ((await api('/api/factures', { ...f, paiements })).erreur) return;
+    anciennes.shift();
+    localStorage.setItem('factures', JSON.stringify(anciennes));
+  }
 }
 function aujourdhui() {
   const d = new Date();
   return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
-function enregistrer() {
+async function enregistrer() {
   if (!facture.length) return alert('الفاتورة خاوية');
   const total = Math.round(facture.reduce((t, l) => t + l.pu * l.nb, 0) * 100) / 100;
   const credit = $('mode').value === 'credit';
@@ -122,11 +133,14 @@ function enregistrer() {
   const jour = $('jour').value || aujourdhui();
   if (jour > aujourdhui()) return alert('التاريخ ما خاصوش يكون من بعد اليوم');
   const date = new Date(jour + 'T' + new Date().toTimeString().slice(0, 8)).toISOString();
-  const liste = lire();
-  const f = { num: liste.length + 1, date, client: client || 'CLIENT DIVERS',
-    vendeur, lignes: [...facture], total, paye,
+  const f = { date, client: client || 'CLIENT DIVERS', vendeur, lignes: [...facture], total, paye,
     paiements: paye > 0 ? [{ date, montant: paye }] : [] };
-  if (!ecrire([...liste, f])) return;
+  const bouton = [$('enregistrer'), $('imprimer')];
+  bouton.forEach(b => b.disabled = true); // باش ما تتحفظش جوج مرات
+  const r = await api('/api/factures', f);
+  bouton.forEach(b => b.disabled = false);
+  if (r.erreur) return alert(r.erreur);
+  f.num = r.num;
   facture.length = 0;
   $('client').value = '';
   $('paye').value = 0;
@@ -137,8 +151,8 @@ function enregistrer() {
   $('info').textContent = 'تحفظات الفاتورة رقم ' + f.num;
   return f;
 }
-function listeFactures() {
-  const liste = lire().reverse();
+async function listeFactures() {
+  const liste = await lire();
   $('contenu').innerHTML = '<button type="button" id="retour">فاتورة جديدة</button>' + (liste.length
     ? table(['رقم', 'التاريخ', 'الزبون', 'المجموع', 'خلص', 'الباقي', ''], liste.map(f => [f.num,
         new Date(f.date).toLocaleDateString('fr-FR'), esc(f.client), argent(f.total), argent(f.paye),
@@ -154,16 +168,11 @@ function listeFactures() {
 }
 function brancherPaiement() {
   $('contenu').querySelectorAll('[data-payer]').forEach(b => b.onclick = () => {
-    const toutes = lire();
-    const f = toutes.find(x => x.num == b.dataset.payer);
-    const reste = Math.round((f.total - f.paye) * 100) / 100;
-    const v = Number(String(prompt('شحال دفع دابا؟ الباقي ' + reste) || '').replace(',', '.'));
-    if (!(v > 0 && v <= reste)) return;
-    // الفواتير القديمة ما فيهاش تاريخ الدفعات
-    f.paiements ??= f.paye > 0 ? [{ date: null, montant: f.paye }] : [];
-    f.paiements.push({ date: new Date().toISOString(), montant: v });
-    f.paye = Math.round((f.paye + v) * 100) / 100;
-    if (ecrire(toutes)) details(f.num);
+    const num = Number(b.dataset.payer);
+    const v = Number(String(prompt('شحال دفع دابا؟') || '').replace(',', '.'));
+    if (!v) return;
+    api(`/api/factures/${num}/paiements`, { montant: v })
+      .then(r => r.erreur ? alert(r.erreur) : details(num));
   });
 }
 const quand = iso => iso
@@ -180,8 +189,8 @@ function tablePaiements(f) {
       }))
     : '<p>ما دفع والو</p>';
 }
-function details(num) {
-  const f = lire().find(x => x.num === num);
+async function details(num) {
+  const f = (await lire()).find(x => x.num === num);
   const reste = f.total - f.paye;
   $('contenu').innerHTML =
     '<button type="button" id="liste-f">رجوع للفواتير</button>' +
@@ -243,7 +252,7 @@ const pages = {
     $('ajout').onsubmit = ajouter;
     $('mode').onchange = () => $('l-paye').hidden = $('mode').value !== 'credit';
     $('enregistrer').onclick = () => enregistrer();
-    $('imprimer').onclick = () => { const f = enregistrer(); if (f) imprimer(f); };
+    $('imprimer').onclick = async () => { const f = await enregistrer(); if (f) imprimer(f); };
     $('voir-liste').onclick = listeFactures;
     filtrer();
     afficherFacture();
@@ -252,9 +261,9 @@ const pages = {
     $('contenu').innerHTML = '<p>الربح فالوحدة بالدرهم</p>' + table(['السلعة', 'جملة', 'نص جملة', 'تقسيط'],
       produits.map(p => [p.nom, prix(p.gros - p.achat), prix(p.demi - p.achat), prix(p.detail - p.achat)]));
   },
-  clients() {
+  async clients() {
     const dus = {};
-    lire().forEach(f => dus[f.client] = (dus[f.client] || 0) + f.total - f.paye);
+    (await lire()).forEach(f => dus[f.client] = (dus[f.client] || 0) + f.total - f.paye);
     const lignes = Object.entries(dus).filter(([, d]) => d > 0.001).map(([n, d]) => [esc(n), argent(d) + ' د.م.']);
     $('contenu').innerHTML = lignes.length ? table(['الزبون', 'الكريدي اللي باقي'], lignes) : 'حتى واحد ما عليه الكريدي';
   }
@@ -263,8 +272,9 @@ const pages = {
 // الدخول وكلمة السر كيتأكد منهم السيرفر
 async function api(url, data) {
   try {
-    const r = await fetch(url, { method: 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const r = await fetch(url, { method: data ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'x-jeton': jeton },
+      body: data && JSON.stringify(data) });
     return await r.json();
   } catch (e) {
     return { erreur: 'السيرفر ما خدامش: شغل node server.js وحل localhost:3000' };
@@ -277,6 +287,8 @@ $('f-login').onsubmit = async e => {
   $('err').textContent = r.erreur || '';
   if (r.erreur) return;
   vendeur = user;
+  jeton = r.jeton;
+  await transferer();
   form.reset();
   voir('bureau');
 };
@@ -365,4 +377,4 @@ document.addEventListener('pointerup', finir);
 document.addEventListener('pointercancel', finir);
 
 document.querySelector('.x').onclick = () => voir('bureau');
-$('sortir').onclick = () => voir('login');
+$('sortir').onclick = () => location.reload();
