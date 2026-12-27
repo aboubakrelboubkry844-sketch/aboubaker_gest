@@ -40,9 +40,19 @@ function listeStock() {
   const q = $('q').value.trim(), c = $('cat').value;
   const liste = produits.filter(p => p.nom.includes(q) && (!c || p.cat === c));
   $('liste').innerHTML = liste.length
-    ? '<p>' + liste.length + ' سلعة</p>' + table(['السلعة', 'القسم', 'الكمية', 'جملة', 'نص جملة', 'تقسيط'],
-        liste.map(p => [p.nom, p.cat, p.qte, p.gros, p.demi, p.detail]))
+    ? '<p>' + liste.length + ' سلعة</p>' + table(['السلعة', 'القسم', 'الكمية', 'جملة', 'نص جملة', 'تقسيط', ''],
+        liste.map(p => [p.nom, p.cat, p.qte, p.gros, p.demi, p.detail,
+          `<button type="button" data-entree="${p.nom}">زيد</button>`]))
     : 'ما كاينة حتى سلعة بهاد السمية';
+  $('liste').querySelectorAll('[data-entree]').forEach(b => b.onclick = () => entree(b.dataset.entree));
+}
+async function entree(nom) {
+  const v = prompt('شحال دخل من ' + nom + '؟ (للتصحيح كتب مثلا -2)');
+  if (!v) return;
+  const r = await api('/api/produits/entree', { nom, qte: Number(v) });
+  if (r.erreur) return alert(r.erreur);
+  await charger();
+  listeStock();
 }
 const facture = [];
 const trouver = () => produits.find(p => p.nom === $('prod').value);
@@ -105,6 +115,18 @@ async function lire() {
   if (r.erreur) alert(r.erreur);
   return r.factures || [];
 }
+// السلع والستوك من القاعدة
+async function charger() {
+  let r = await api('/api/produits');
+  if (r.produits && !r.produits.length) {
+    await api('/api/produits/init', { produits });
+    r = await api('/api/produits');
+  }
+  if (r.erreur) return alert(r.erreur);
+  // نفس الترتيب ديال اللائحة
+  const base = new Map(r.produits.map(p => [p.nom, p]));
+  produits.forEach(p => Object.assign(p, base.get(p.nom)));
+}
 // الفواتير اللي كانو محفوظين فالمتصفح كيطلعو للقاعدة مرة وحدة
 async function transferer() {
   let anciennes;
@@ -112,7 +134,7 @@ async function transferer() {
   while (anciennes.length) {
     const f = anciennes[0];
     const paiements = f.paiements ?? (f.paye > 0 ? [{ date: null, montant: f.paye }] : []);
-    if ((await api('/api/factures', { ...f, paiements })).erreur) return;
+    if ((await api('/api/factures', { ...f, paiements, ancien: true })).erreur) return;
     anciennes.shift();
     localStorage.setItem('factures', JSON.stringify(anciennes));
   }
@@ -141,6 +163,8 @@ async function enregistrer() {
   bouton.forEach(b => b.disabled = false);
   if (r.erreur) return alert(r.erreur);
   f.num = r.num;
+  await charger();
+  filtrer();
   facture.length = 0;
   $('client').value = '';
   $('paye').value = 0;
@@ -289,6 +313,7 @@ $('f-login').onsubmit = async e => {
   vendeur = user;
   jeton = r.jeton;
   await transferer();
+  await charger();
   form.reset();
   voir('bureau');
 };
